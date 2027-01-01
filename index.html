@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Time · Ambient Digital Clock</title>
+  <style>
+    :root {
+      --bg: #05070c;
+      --glow-1: rgba(99, 102, 241, 0.38);
+      --glow-2: rgba(34, 211, 238, 0.28);
+      --glow-3: rgba(168, 85, 247, 0.22);
+      --accent: #a5b4fc;
+      --text: #f8fafc;
+      --muted: rgba(226, 232, 240, 0.56);
+      --subtle: rgba(226, 232, 240, 0.38);
+      --card-bg: rgba(14, 18, 28, 0.48);
+      --card-border: rgba(255, 255, 255, 0.1);
+      --pill-bg: rgba(255, 255, 255, 0.06);
+      --pill-hover: rgba(255, 255, 255, 0.13);
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+
+    body[data-theme="ember"] {
+      --glow-1: rgba(249, 115, 22, 0.36);
+      --glow-2: rgba(244, 63, 94, 0.28);
+      --glow-3: rgba(234, 179, 8, 0.18);
+      --accent: #fdba74;
+    }
+
+    body[data-theme="ice"] {
+      --glow-1: rgba(56, 189, 248, 0.36);
+      --glow-2: rgba(45, 212, 191, 0.26);
+      --glow-3: rgba(14, 165, 233, 0.22);
+      --accent: #7dd3fc;
+    }
+
+    body[data-theme="mono"] {
+      --glow-1: rgba(226, 232, 240, 0.16);
+      --glow-2: rgba(148, 163, 184, 0.12);
+      --glow-3: rgba(100, 116, 139, 0.14);
+      --accent: #e2e8f0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      height: 100%;
+    }
+
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      position: relative;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Ambient drifting glow layers */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(110px);
+      will-change: transform;
+      transition: background 1.2s ease;
+    }
+
+    .orb-1 {
+      width: 52vmax;
+      height: 52vmax;
+      top: -18vmax;
+      left: -12vmax;
+      background: radial-gradient(circle, var(--glow-1) 0%, transparent 70%);
+      animation: drift1 22s ease-in-out infinite alternate;
+    }
+
+    .orb-2 {
+      width: 48vmax;
+      height: 48vmax;
+      bottom: -20vmax;
+      right: -12vmax;
+      background: radial-gradient(circle, var(--glow-2) 0%, transparent 70%);
+      animation: drift2 26s ease-in-out infinite alternate;
+    }
+
+    .orb-3 {
+      width: 42vmax;
+      height: 42vmax;
+      top: 25%;
+      left: 30%;
+      background: radial-gradient(circle, var(--glow-3) 0%, transparent 70%);
+      animation: drift3 19s ease-in-out infinite alternate;
+    }
+
+    /* Subtle noise grain to prevent gradient banding */
+    .grain {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0.04;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    @keyframes drift1 {
+      0% {
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+
+      100% {
+        transform: translate3d(14vmax, 10vmax, 0) scale(1.12);
+      }
+    }
+
+    @keyframes drift2 {
+      0% {
+        transform: translate3d(0, 0, 0) scale(1.05);
+      }
+
+      100% {
+        transform: translate3d(-12vmax, -10vmax, 0) scale(0.95);
+      }
+    }
+
+    @keyframes drift3 {
+      0% {
+        transform: translate3d(-6vmax, 6vmax, 0) scale(0.92);
+      }
+
+      100% {
+        transform: translate3d(8vmax, -8vmax, 0) scale(1.1);
+      }
+    }
+
+    /* Sleek glass clock container */
+    .clock-card {
+      position: relative;
+      z-index: 2;
+      padding: clamp(2rem, 4.8vw, 3.6rem) clamp(2.2rem, 6.8vw, 5rem);
+      border-radius: 32px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(28px) saturate(140%);
+      -webkit-backdrop-filter: blur(28px) saturate(140%);
+      box-shadow:
+        0 30px 90px -20px rgba(0, 0, 0, 0.72),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.85rem;
+      max-width: min(92vw, 760px);
+    }
+
+    .location-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.36rem 0.9rem;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: clamp(0.74rem, 1.35vw, 0.86rem);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: var(--text);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 10px var(--warn);
+      transition: background 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .status-dot.ready {
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+    }
+
+    .source-tag {
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      padding-left: 0.5rem;
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+      transition: color 1.2s ease;
+    }
+
+    .date {
+      font-size: clamp(0.78rem, 1.45vw, 0.96rem);
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .time-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      text-shadow: 0 0 42px var(--glow-1);
+      transition: text-shadow 1.2s ease;
+    }
+
+    .digits {
+      font-size: clamp(3.4rem, 12.5vw, 8.6rem);
+      font-weight: 300;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+
+    .colon {
+      font-size: clamp(3rem, 11vw, 7.4rem);
+      font-weight: 200;
+      color: var(--muted);
+      margin: 0 0.08em;
+      transform: translateY(-0.06em);
+      animation: pulse 1s steps(1, end) infinite;
+    }
+
+    @keyframes pulse {
+
+      0%,
+      49% {
+        opacity: 1;
+      }
+
+      50%,
+      100% {
+        opacity: 0.28;
+      }
+    }
+
+    .side-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      margin-left: clamp(0.5rem, 1.4vw, 1rem);
+      gap: 0.3rem;
+      min-width: 2.6ch;
+    }
+
+    .ampm {
+      font-size: clamp(0.72rem, 1.4vw, 0.95rem);
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      color: var(--accent);
+      transition: color 1.2s ease;
+    }
+
+    .ampm:empty {
+      display: none;
+    }
+
+    .seconds {
+      font-size: clamp(1.25rem, 3vw, 2.2rem);
+      font-weight: 300;
+      color: var(--muted);
+      line-height: 1;
+    }
+
+    .tz-meta {
+      margin-top: 0.15rem;
+      font-size: clamp(0.7rem, 1.25vw, 0.82rem);
+      letter-spacing: 0.1em;
+      color: var(--subtle);
+      text-align: center;
+    }
+
+    /* Subtle bottom control bar */
+    .controls {
+      position: fixed;
+      bottom: clamp(1.1rem, 3.2vh, 2.2rem);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 0.6rem;
+      padding: 0.45rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(14, 18, 28, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      opacity: 0.6;
+      transition: opacity 0.3s ease;
+      max-width: 94vw;
+      overflow-x: auto;
+    }
+
+    .controls:hover {
+      opacity: 1;
+    }
+
+    .btn {
+      background: var(--pill-bg);
+      color: var(--text);
+      border: 1px solid transparent;
+      border-radius: 999px;
+      padding: 0.35rem 0.78rem;
+      font-size: 0.74rem;
+      font-weight: 500;
+      letter-spacing: 0.07em;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--pill-hover);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: wait;
+    }
+
+    .divider {
+      width: 1px;
+      height: 16px;
+      flex-shrink: 0;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .swatches {
+      display: flex;
+      align-items: center;
+      gap: 0.42rem;
+      padding: 0 0.15rem;
+      flex-shrink: 0;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .swatch:hover {
+      transform: scale(1.18);
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.12);
+    }
+
+    .swatch[data-set="aurora"] {
+      background: linear-gradient(135deg, #6366f1, #22d3ee);
+    }
+
+    .swatch[data-set="ember"] {
+      background: linear-gradient(135deg, #f97316, #f43f5e);
+    }
+
+    .swatch[data-set="ice"] {
+      background: linear-gradient(135deg, #38bdf8, #2dd4bf);
+    }
+
+    .swatch[data-set="mono"] {
+      background: linear-gradient(135deg, #e2e8f0, #475569);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      .orb,
+      .colon {
+        animation: none;
+      }
+    }
+  </style>
+</head>
+
+<body data-theme="aurora">
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <main class="clock-card" role="timer" aria-live="off">
+    <div class="location-pill" id="locationPill">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="locationText">Detecting location...</span>
+      <span class="source-tag" id="sourceTag">AUTO</span>
+    </div>
+
+    <div class="date" id="date">---</div>
+
+    <div class="time-row">
+      <span class="digits" id="hours">00</span>
+      <span class="colon" aria-hidden="true">:</span>
+      <span class="digits" id="minutes">00</span>
+      <div class="side-meta">
+        <span class="ampm" id="ampm"></span>
+        <span class="seconds" id="seconds">00</span>
+      </div>
+    </div>
+
+    <div class="tz-meta" id="tzMeta">---</div>
+  </main>
+
+  <div class="controls" aria-label="Clock controls">
+    <button class="btn" id="formatBtn" type="button">24H</button>
+    <div class="divider"></div>
+    <button class="btn" id="ipBtn" type="button" title="Re-detect location using IP">IP</button>
+    <button class="btn" id="gpsBtn" type="button" title="Use browser geolocation">GPS</button>
+    <div class="divider"></div>
+    <div class="swatches" role="group" aria-label="Glow theme">
+      <button class="swatch active" data-set="aurora" title="Aurora" type="button"></button>
+      <button class="swatch" data-set="ember" title="Ember" type="button"></button>
+      <button class="swatch" data-set="ice" title="Ice" type="button"></button>
+      <button class="swatch" data-set="mono" title="Monochrome" type="button"></button>
+    </div>
+    <div class="divider"></div>
+    <button class="btn" id="fsBtn" type="button" title="Toggle fullscreen">FULL</button>
+  </div>
+
+  <script>
+    const hoursEl = document.getElementById("hours");
+    const minutesEl = document.getElementById("minutes");
+    const secondsEl = document.getElementById("seconds");
+    const ampmEl = document.getElementById("ampm");
+    const dateEl = document.getElementById("date");
+    const tzMetaEl = document.getElementById("tzMeta");
+    const locationTextEl = document.getElementById("locationText");
+    const sourceTagEl = document.getElementById("sourceTag");
+    const statusDotEl = document.getElementById("statusDot");
+    const formatBtn = document.getElementById("formatBtn");
+    const ipBtn = document.getElementById("ipBtn");
+    const gpsBtn = document.getElementById("gpsBtn");
+    const fsBtn = document.getElementById("fsBtn");
+    const swatches = document.querySelectorAll(".swatch");
+
+    const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+    let use24Hour = localStorage.getItem("loc-clock-24h") === "true";
+    let savedTheme = localStorage.getItem("loc-clock-theme") || "aurora";
+    let activeTimeZone = browserTimeZone;
+    let tickTimer;
+
+    function isValidTimeZone(tz) {
+      if (!tz || typeof tz !== "string") return false;
+      try {
+        Intl.DateTimeFormat(undefined, { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function friendlyZoneName(tz) {
+      const parts = tz.split("/");
+      return parts[parts.length - 1].replace(/_/g, " ");
+    }
+
+    function formatLocationLabel(city, region, country, fallbackTz) {
+      const items = [city, country || region].filter(Boolean);
+      return items.length ? items.join(", ") : friendlyZoneName(fallbackTz);
+    }
+
+    function getUtcOffsetLabel(date, tz) {
+      try {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: tz,
+          timeZoneName: "shortOffset",
+        }).formatToParts(date);
+        const offsetPart = parts.find((p) => p.type === "timeZoneName");
+        return offsetPart ? offsetPart.value.replace("GMT", "UTC") : "";
+      } catch {
+        return "";
+      }
+    }
+
+    function setLocationState({ label, timeZone, source, ready = true }) {
+      if (isValidTimeZone(timeZone)) {
+        activeTimeZone = timeZone;
+      }
+      locationTextEl.textContent = label;
+      sourceTagEl.textContent = source;
+      statusDotEl.classList.toggle("ready", ready);
+      tick();
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function detectByIP() {
+      ipBtn.disabled = true;
+      statusDotEl.classList.remove("ready");
+      sourceTagEl.textContent = "IP";
+      locationTextEl.textContent = "Detecting via IP...";
+
+      const providers = [
+        async () => {
+          const d = await fetchJsonWithTimeout("https://ipapi.co/json/");
+          if (d.error) throw new Error(d.reason || "ipapi error");
+          return {
+            city: d.city,
+            region: d.region,
+            country: d.country_name || d.country,
+            timeZone: d.timezone,
+          };
+        },
+        async () => {
+          const d = await fetchJsonWithTimeout("https://ipwho.is/");
+          if (d.success === false) throw new Error(d.message || "ipwho error");
+          return {
+            city: d.city,
+            region: d.region,
+            country: d.country,
+            timeZone: d.timezone?.id,
+          };
+        },
+        async () => {
+          const d = await fetchJsonWithTimeout("https://get.geojs.io/v1/ip/geo.json");
+          return {
+            city: d.city,
+            region: d.region,
+            country: d.country,
+            timeZone: d.timezone,
+          };
+        },
+      ];
+
+      for (const lookup of providers) {
+        try {
+          const info = await lookup();
+          const tz = isValidTimeZone(info.timeZone) ? info.timeZone : browserTimeZone;
+          setLocationState({
+            label: formatLocationLabel(info.city, info.region, info.country, tz),
+            timeZone: tz,
+            source: "IP",
+            ready: true,
+          });
+          ipBtn.disabled = false;
+          return;
+        } catch {
+          // Try next provider
+        }
+      }
+
+      // Final fallback: browser timezone
+      setLocationState({
+        label: friendlyZoneName(browserTimeZone),
+        timeZone: browserTimeZone,
+        source: "BROWSER",
+        ready: true,
+      });
+      ipBtn.disabled = false;
+    }
+
+    function detectByGPS() {
+      if (!navigator.geolocation) {
+        setLocationState({
+          label: `${friendlyZoneName(browserTimeZone)} (no GPS)`,
+          timeZone: browserTimeZone,
+          source: "BROWSER",
+          ready: true,
+        });
+        return;
+      }
+
+      gpsBtn.disabled = true;
+      statusDotEl.classList.remove("ready");
+      sourceTagEl.textContent = "GPS";
+      locationTextEl.textContent = "Waiting for location permission...";
+
+      navigator.geolocation.getCurrentPosition(
+        async ({ coords }) => {
+          const { latitude, longitude } = coords;
+          let city = "";
+          let region = "";
+          let country = "";
+          let tz = browserTimeZone;
+
+          // Reverse geocode + coordinate timezone lookup in parallel
+          const [geoRes, tzRes] = await Promise.allSettled([
+            fetchJsonWithTimeout(
+              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&localityLanguage=en`
+            ),
+            fetchJsonWithTimeout(
+              `https://timeapi.io/api/timezone/coordinate?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`
+            ),
+          ]);
+
+          if (geoRes.status === "fulfilled") {
+            const g = geoRes.value;
+            city = g.city || g.locality || g.principalSubdivision || "";
+            region = g.principalSubdivision || "";
+            country = g.countryName || "";
+          }
+
+          if (tzRes.status === "fulfilled" && isValidTimeZone(tzRes.value.timeZone)) {
+            tz = tzRes.value.timeZone;
+          }
+
+          const fallbackLabel = `${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`;
+          const label = city || country || region
+            ? formatLocationLabel(city, region, country, tz)
+            : fallbackLabel;
+
+          setLocationState({
+            label,
+            timeZone: tz,
+            source: "GPS",
+            ready: true,
+          });
+          gpsBtn.disabled = false;
+        },
+        () => {
+          // If permission denied or unavailable, fall back to IP detection
+          gpsBtn.disabled = false;
+          detectByIP();
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+      );
+    }
+
+    function applyTheme(theme) {
+      document.body.dataset.theme = theme;
+      swatches.forEach((s) => s.classList.toggle("active", s.dataset.set === theme));
+      localStorage.setItem("loc-clock-theme", theme);
+    }
+
+    function updateFormatUI() {
+      formatBtn.textContent = use24Hour ? "12H" : "24H";
+    }
+
+    function tick() {
+      const now = new Date();
+
+      const timeFormatter = new Intl.DateTimeFormat("en-US", {
+        timeZone: activeTimeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: use24Hour ? "h23" : "h12",
+      });
+
+      const dateFormatter = new Intl.DateTimeFormat(undefined, {
+        timeZone: activeTimeZone,
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      });
+
+      const parts = timeFormatter.formatToParts(now);
+      const getPart = (type) => parts.find((p) => p.type === type)?.value ?? "";
+
+      hoursEl.textContent = getPart("hour").padStart(2, "0");
+      minutesEl.textContent = getPart("minute").padStart(2, "0");
+      secondsEl.textContent = getPart("second").padStart(2, "0");
+      ampmEl.textContent = use24Hour ? "" : getPart("dayPeriod").toUpperCase();
+      dateEl.textContent = dateFormatter.format(now);
+
+      const offset = getUtcOffsetLabel(now, activeTimeZone);
+      tzMetaEl.textContent = offset ? `${activeTimeZone} · ${offset}` : activeTimeZone;
+
+      clearTimeout(tickTimer);
+      tickTimer = setTimeout(tick, 1000 - now.getMilliseconds());
+    }
+
+    formatBtn.addEventListener("click", () => {
+      use24Hour = !use24Hour;
+      localStorage.setItem("loc-clock-24h", String(use24Hour));
+      updateFormatUI();
+      tick();
+    });
+
+    ipBtn.addEventListener("click", detectByIP);
+    gpsBtn.addEventListener("click", detectByGPS);
+
+    swatches.forEach((swatch) => {
+      swatch.addEventListener("click", () => applyTheme(swatch.dataset.set));
+    });
+
+    fsBtn.addEventListener("click", () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+      fsBtn.textContent = document.fullscreenElement ? "EXIT" : "FULL";
+    });
+
+    // Show browser local time immediately, then refine via IP geolocation
+    applyTheme(savedTheme);
+    updateFormatUI();
+    setLocationState({
+      label: friendlyZoneName(browserTimeZone),
+      timeZone: browserTimeZone,
+      source: "BROWSER",
+      ready: false,
+    });
+    detectByIP();
+  </script>
+</body>
+
+</html>
